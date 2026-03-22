@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <title>迷宮</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body{background:#000;color:white;text-align:center;font-family:sans-serif;user-select:none;margin:0;padding:0;}
+        canvas{background:#111;border:2px solid #0ff;margin:10px;}
+        button,input{margin:3px;padding:5px;border-radius:6px;border:none;cursor:pointer;}
+        #controls{display:grid;grid-template-columns:80px 80px 80px;gap:5px;justify-content:center;margin-top:5px;}
+        .btn{width:60px;height:60px;background:#333;display:flex;justify-content:center;align-items:center;border-radius:10px;font-size:24px;cursor:pointer;}
+        #center{background:#555;}
+        #winPopup{
+            display:none;
+            position:fixed;
+            top:50%; left:50%;
+            transform:translate(-50%,-50%);
+            background:white;
+            color:black;
+            padding:20px;
+            border-radius:15px;
+            text-align:center;
+            z-index:1000;
+        }
+        #winPopup img{width:150px;height:150px;}
+        #winPopup span{font-size:24px;font-weight:bold;}
+    </style>
+</head>
+<body>
+
+<h1>
+    <img src="-cat.png" style="width:50px;height:50px;vertical-align:middle;">
+    迷宮
+    <img src="laugh.gif" style="width:140px;height:90px;vertical-align:middle;">
+</h1>
+
+迷宮大小: <input type="number" id="sizeInput" value="21" min="3" max="51">
+AI速度: <input type="range" id="speed" min="10" max="200" value="50">
+
+<br>
+<button onclick="generate()">重新生成</button>
+<button onclick="download()">下載迷宮</button>
+<input type="file" id="loadFile">
+<button onclick="load()">讀取迷宮</button>
+<button onclick="startAI()">AI解題</button>
+
+<br>
+<canvas id="c"></canvas>
+
+<div id="controls">
+    <div></div><div class="btn" data="UP">↑</div><div></div>
+    <div class="btn" data="LEFT">←</div><div class="btn" id="center">暫停</div><div class="btn" data="RIGHT">→</div>
+    <div></div><div class="btn" data="DOWN">↓</div><div></div>
+</div>
+
+<!-- 終點彈窗 -->
+<div id="winPopup">
+    <img src="cat.png">
+    <br><span>你真棒！</span><br>
+    <button onclick="closePopup()">關閉</button>
+</div>
+
+<script>
+    const canvas=document.getElementById("c");
+    const ctx=canvas.getContext("2d");
+    const cell=20;
+    let size=21,maze,player,end;
+    let paused=true,solving=false;
+
+    function setup(){
+        size=Math.max(3,parseInt(document.getElementById("sizeInput").value));
+        canvas.width=size*cell | 0;
+        canvas.height=size*cell | 0;
+    }
+
+    function generate(){
+        setup();
+        maze=Array(size).fill().map(()=>Array(size).fill(1));
+        for(let y=0;y<size;y++){maze[y][0]=1;maze[y][size-1]=1;}
+        for(let x=0;x<size;x++){maze[0][x]=1;maze[size-1][x]=1;}
+
+        function carve(x,y){
+            maze[y][x]=0;
+            let dirs=[[2,0],[-2,0],[0,2],[0,-2]].sort(()=>Math.random()-0.5);
+            for(let [dx,dy] of dirs){
+                let nx=x+dx,ny=y+dy;
+                if(nx>0&&ny>0&&nx<size-1&&ny<size-1&&maze[ny][nx]===1){
+                    maze[y+dy/2|0][x+dx/2|0]=0;
+                    carve(nx,ny);
+                }
+            }
+        }
+        carve(1,1);
+
+        // 安全增加牆
+        for(let y=1;y<size-1;y++){
+            for(let x=1;x<size-1;x++){
+                if(maze[y][x]===0 && Math.random()<0.3){
+                    maze[y][x]=1;
+                    if(!pathExists({x:1,y:1},{x:size-2,y:size-2})) maze[y][x]=0;
+                }
+            }
+        }
+
+        player={x:1,y:1};
+        end={x:size-2,y:size-2};
+        draw();
+    }
+
+    function pathExists(start,end){
+        let visited=Array(size).fill().map(()=>Array(size).fill(false));
+        let stack=[[start.x,start.y]];
+        while(stack.length){
+            let [x,y]=stack.pop();
+            if(x===end.x && y===end.y) return true;
+            if(visited[y][x]) continue;
+            visited[y][x]=true;
+            for(let [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+                let nx=x+dx,ny=y+dy;
+                if(nx>=0 && ny>=0 && nx<size && ny<size && maze[ny][nx]===0 && !visited[ny][nx]) stack.push([nx,ny]);
+            }
+        }
+        return false;
+    }
+
+    function drawMazeWalls(){
+        for(let y=0;y<size;y++){
+            for(let x=0;x<size;x++){
+                if(maze[y][x]===1){
+                    ctx.fillStyle="#444";
+                    ctx.shadowColor="white";
+                    ctx.shadowBlur=3;
+                    ctx.fillRect(Math.floor(x*cell),Math.floor(y*cell),cell,cell);
+                    ctx.shadowBlur=0;
+                }
+            }
+        }
+    }
+
+    function glow(x,y,color){
+        ctx.fillStyle=color;
+        ctx.shadowColor=color;
+        ctx.shadowBlur=10;
+        ctx.fillRect(Math.floor(x*cell),Math.floor(y*cell),cell,cell);
+        ctx.shadowBlur=0;
+    }
+
+    function draw(path=[]){
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        drawMazeWalls();
+        path.forEach(p=>glow(p[0],p[1],"cyan"));
+        glow(end.x,end.y,"lime");
+        glow(player.x,player.y,"red");
+    }
+
+    // 鍵盤控制
+    document.addEventListener("keydown",e=>{
+        let k=e.key;
+        if(["ArrowUp","w","W","ㄊ"].includes(k)) move(0,-1);
+        if(["ArrowDown","s","S","ㄇ"].includes(k)) move(0,1);
+        if(["ArrowLeft","a","A","ㄋ"].includes(k)) move(-1,0);
+        if(["ArrowRight","d","D","ㄎ"].includes(k)) move(1,0);
+        if(k===" ") togglePause();
+    });
+
+    function move(dx,dy){
+        if(solving) return;
+        let nx=player.x+dx,ny=player.y+dy;
+        if(nx>=0 && ny>=0 && nx<size && ny<size && maze[ny][nx]===0){
+            player.x=nx; player.y=ny;
+            draw();
+            if(player.x===end.x && player.y===end.y){
+                paused=true;
+                showPopup();
+            }
+        }
+    }
+
+    document.querySelectorAll(".btn").forEach(btn=>{
+        btn.addEventListener("mousedown",()=>{
+            let d=btn.getAttribute("data");
+            if(d==="UP") move(0,-1);
+            if(d==="DOWN") move(0,1);
+            if(d==="LEFT") move(-1,0);
+            if(d==="RIGHT") move(1,0);
+        });
+    });
+
+    document.getElementById("center").onclick=togglePause;
+    function togglePause(){paused=!paused;document.getElementById("center").textContent=paused?"開始":"暫停";}
+
+    // AI 解題
+    function startAI(){
+        if(!paused) return;
+        solving=true;
+        let speed=document.getElementById("speed").value;
+        let queue=[[player.x,player.y]];
+        let visited=Array(size).fill().map(()=>Array(size).fill(false));
+        let parent={};
+        visited[player.y][player.x]=true;
+        let i=0;
+        let interval=setInterval(()=>{
+            if(!paused) return;
+            if(i>=queue.length){clearInterval(interval);solving=false;return;}
+            let [x,y]=queue[i];
+            if(x===end.x&&y===end.y){
+                clearInterval(interval);
+                let path=[];let cur=[x,y];
+                while(cur){path.push(cur);cur=parent[cur[0]+","+cur[1]];}
+                path.reverse();
+                animate(path);
+                return;
+            }
+            for(let [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+                let nx=x+dx,ny=y+dy;
+                if(nx>=0 && ny>=0 && nx<size && ny<size && !visited[ny][nx] && maze[ny][nx]===0){
+                    visited[ny][nx]=true;
+                    parent[nx+","+ny]=[x,y];
+                    queue.push([nx,ny]);
+                }
+            }
+            draw();
+            glow(x,y,"yellow");
+            i++;
+        },speed);
+    }
+
+    function animate(path){
+        let i=0;
+        let interval=setInterval(()=>{
+            if(!paused) return;
+            player.x=path[i][0]; player.y=path[i][1];
+            draw(path.slice(0,i));
+            i++; if(i>=path.length){clearInterval(interval);solving=false;}
+        },30);
+    }
+
+    // 存檔 / 讀檔
+    function download(){
+        let data={maze:maze,player:player,end:end,size:size};
+        let blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+        let a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+        a.download="maze_save.json"; a.click();
+    }
+
+    function load(){
+        let file=document.getElementById("loadFile").files[0];
+        if(!file) return;
+        let reader=new FileReader();
+        reader.onload=function(e){
+            try{
+                let data=JSON.parse(e.target.result);
+                maze=data.maze.map(r=>r.slice());
+                player={...data.player};
+                end={...data.end};
+                size=Math.max(3,data.size);
+                canvas.width=size*cell | 0; canvas.height=size*cell | 0;
+                draw();
+            }catch{alert("讀取失敗😵");}
+        };
+        reader.readAsText(file);
+    }
+
+    // 拖曳讀檔
+    canvas.addEventListener("dragover",e=>e.preventDefault());
+    canvas.addEventListener("drop",e=>{
+        e.preventDefault();
+        let file=e.dataTransfer.files[0];
+        if(!file) return;
+        let reader=new FileReader();
+        reader.onload=function(ev){
+            try{
+                let data=JSON.parse(ev.target.result);
+                maze=data.maze.map(r=>r.slice());
+                player={...data.player};
+                end={...data.end};
+                size=Math.max(3,data.size);
+                canvas.width=size*cell | 0; canvas.height=size*cell | 0;
+                draw();
+            }catch{alert("拖曳檔案錯誤😵");}
+        };
+        reader.readAsText(file);
+    });
+
+    // 彈窗
+    function showPopup(){document.getElementById("winPopup").style.display="block";}
+    function closePopup(){document.getElementById("winPopup").style.display="none";}
+
+    generate();
+</script>
+</body>
+</html>
